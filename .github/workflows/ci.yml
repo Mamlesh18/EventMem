@@ -41,4 +41,6 @@ jobs:
           python examples/02_swap_the_ideology.py
 
       - name: Benchmarks still run
-        run: python -m benchmarks.run --workload noisy_broadcast
+        run: |
+          python -m benchmarks.run --workload noisy_broadcast
+          python -m benchmarks.llm_agents.run --model scripted
