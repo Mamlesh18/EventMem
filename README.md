@@ -110,6 +110,48 @@ reported rather than hidden. mem0 ran with `infer=False`, so its LLM
 fact-extraction, contradiction detection and graph memory were off and
 EventMem has no equivalent of any of them.
 
+### With real LLM agents
+
+The benchmarks above use scripted agents. This one puts **gpt-4o-mini behind
+every agent** (the paper's support-desk scenario: triage, four specialists, a
+responder) and measures what the paper left open: task completion, model
+calls, tokens, and duplicate tool calls.
+
+```bash
+pip install -e ".[openai]"
+export OPENAI_API_KEY=...                       # or put it in .env
+python -m benchmarks.llm_agents.run --runs 3    # about $0.15 in total
+python -m benchmarks.llm_agents.run --model scripted   # keyless, tests the harness
+```
+
+Same six agents, same prompts, same tools, same 16 tickets in every column.
+Only the way information reaches an agent changes. Means of 3 runs:
+
+| | no sharing | on-demand (RAG) | broadcast | **EventMem** |
+|---|---|---|---|---|
+| tickets resolved correctly | 16/16 | 16/16 | 16/16 | **16/16** |
+| LLM calls | 130 | 159 | 455 | **64** |
+| tokens | 44.4k | 67.4k | 171k | **23.8k** |
+| agent wakeups that did nothing | 46 | 48 | 352 | **0** |
+| duplicate tool calls | 17 | 18.7 | 19.3 | **0.3** |
+| median time per ticket | 9.3 s | 11.4 s | 6.7 s | **5.0 s** |
+| cost per run | $0.0079 | $0.0116 | $0.0276 | **$0.0045** |
+
+**Quality ties; cost does not.** Every architecture resolved every ticket,
+because the responder holds every lookup tool. EventMem got there with **86%
+fewer model calls and tokens than broadcast** and half the calls of the pull
+architectures. The duplicate tool calls are real model behaviour, read from
+the transcripts: under on-demand retrieval the responder was *told* to search
+shared memory first, and in all three runs it never did. It repeated the
+lookup instead. Under EventMem the finding is already in its prompt when it
+wakes.
+
+The limit stated plainly: EventMem's routing here depends on the triage
+agent's classification. A misclassified ticket would go to the wrong
+specialist. Triage was 100% accurate on these 16 tickets, so these runs do not
+exercise that failure. Method, fairness concessions to the baselines, per-run
+ranges and threats to validity: [`docs/llm-agents.md`](docs/llm-agents.md).
+
 **Start here:** [`docs/why-eventmem.md`](docs/why-eventmem.md) - the short,
 plain-language version with the five scenarios where this wins.
 
@@ -144,7 +186,7 @@ services or model downloads.
 ```bash
 python examples/01_quickstart.py       # see the push happen
 python -m benchmarks.run               # compare against the baselines
-pytest                                 # 72 tests
+pytest                                 # 117 tests (13 need Redis and skip without it)
 ```
 
 ---
@@ -308,6 +350,7 @@ src/eventmem/
   provenance.py the Provenance Tracker
   metrics.py    all seven metrics
 benchmarks/
+  llm_agents/   end-to-end: real LLM agents on four memory architectures
   systems/      EventMem + broadcast, random, polling, on-demand, no-sharing
   workloads/    scenarios with ground truth
   harness.py    runs one workload against one system
